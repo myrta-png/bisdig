@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Belajar Sentiment Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab yang ramah — jelas, teliti, bisa dicoba langsung
+   IDEA: meja lab: kalimat masuk, dibedah token demi token, keluar skor
+   PICTURE: penganalisis langsung — token berwarna + skala skor besar
+   COLOUR and TYPE: oxford blue, panel putih, teal positif, magenta negatif; Red Hat Display + Text
+   LAYOUT: band biru berisi alat, lalu pipeline, Naive Bayes, tantangan, kuis */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0b1f4b,#e8ecf7);--mute:light-dark(#55617d,#9aa6c4);
+--panel:light-dark(#ffffff,#0f1d40);--soft:light-dark(#eef1f8,#13244d);--line:light-dark(#d5dbea,#24386b);
+--band:#0b1f4b;--pos:light-dark(#0a7f6c,#3fd1b5);--neg:light-dark(#d10f57,#ff5c93);--neu:light-dark(#7c86a0,#8b97b6);--acc:#e0115f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,52px);font-weight:800}h2{font-size:clamp(26px,3.4vw,38px);font-weight:800}h3{font-size:20px;font-weight:700}
+p{max-width:68ch}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:#fff}.top p{color:#c9d3ee}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;margin:0 0 22px;padding-bottom:4px}
+nav a{flex:none;color:#fff;text-decoration:none;padding:8px 14px;border:1px solid #2c4485;border-radius:99px;font-size:14px}nav a:hover{background:#18306b}
+.lab{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;margin-top:22px}
+.card{background:var(--panel);color:var(--ink);border-radius:18px;padding:clamp(16px,2.4vw,26px);box-shadow:0 18px 40px -20px #0006}
+textarea,input[type=text],select{width:100%;font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--soft);border:2px solid var(--line);border-radius:12px;padding:12px 14px}
+textarea{min-height:96px;resize:vertical}textarea:focus,input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:600 15px "Red Hat Text",sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}.chips button{min-height:36px;font-size:14px;border-radius:99px;font-weight:500}
+.toks{display:flex;flex-wrap:wrap;gap:8px 6px;margin:4px 0 16px}
+.tok{display:inline-flex;flex-direction:column;align-items:center;padding:6px 10px;border-radius:10px;background:var(--soft);font-weight:600}
+.tok small{font-size:12px;font-weight:500;opacity:.85}.tok.stop{opacity:.38;font-weight:400}
+.tok.p{background:color-mix(in srgb,var(--pos) calc(var(--a)*100%),var(--soft));color:#fff}.tok.n{background:color-mix(in srgb,var(--neg) calc(var(--a)*100%),var(--soft));color:#fff}
+.verdict{font:800 clamp(38px,6vw,60px)/1 "Red Hat Display",sans-serif;margin:6px 0 4px}
+.scale{position:relative;height:22px;border-radius:99px;background:linear-gradient(90deg,var(--neg),var(--neu) 50%,var(--pos));margin:18px 0 6px}
+.needle{position:absolute;top:-8px;width:6px;height:38px;border-radius:3px;background:var(--ink);transform:translateX(-50%);transition:left .5s cubic-bezier(.3,1.4,.5,1);box-shadow:0 0 0 3px var(--panel)}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}.stat div{background:var(--soft);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font:700 22px "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums}.stat span{font-size:13px;color:var(--mute)}
+.lbl{font-size:13px;color:var(--mute);font-weight:500;margin:0 0 6px}
+.steps{counter-reset:s;display:grid;gap:14px;margin-top:20px}
+.step{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;border-top:1px solid var(--line);padding-top:14px}
+.step h3{font-size:17px}.step h3::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--band);color:#fff;font-size:14px;margin-right:8px}
+:root[data-theme=dark] .step h3::before{background:var(--acc)}
+.step p{font-size:15px;color:var(--mute);margin:.3em 0 0}
+.out{font-family:ui-monospace,Menlo,monospace;font-size:14px;background:var(--soft);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
+.out .x{text-decoration:line-through;opacity:.5}.out .c{color:var(--acc);font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--mute);font-weight:600}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.alt{background:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin-top:18px}
+.bar{height:30px;border-radius:8px;background:var(--line);overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%;transition:width .5s}
+.ds{max-height:300px;overflow:auto;font-size:14px}.ds li{margin:4px 0}.ds .pl{color:var(--pos);font-weight:700}.ds .ng{color:var(--neg);font-weight:700}
+.add{display:grid;grid-template-columns:minmax(0,1fr) 130px auto;gap:8px;margin-top:12px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-top:18px}
+.ch{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.ch q{font-weight:600}.ch p{font-size:15px;color:var(--mute);margin:0;flex:1}
+.q{border-top:1px solid var(--line);padding:16px 0}.q .opts{display:grid;gap:8px;margin-top:8px}.q button{text-align:left;padding:10px 14px;height:auto}
+.q button.ok{border-color:var(--pos);background:color-mix(in srgb,var(--pos) 14%,var(--panel))}.q button.bad{border-color:var(--neg);background:color-mix(in srgb,var(--neg) 12%,var(--panel))}
+.q .fb{font-size:15px;margin-top:8px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute)}
+.formula{font-family:ui-monospace,Menlo,monospace;background:var(--soft);padding:12px 14px;border-radius:10px;overflow-x:auto;font-size:14px}
+label.tg{display:flex;gap:10px;align-items:center;font-size:15px;margin-top:10px;cursor:pointer}label.tg input{width:22px;height:22px;accent-color:var(--acc)}
+footer{font-size:14px;color:var(--mute)}
+html{scroll-padding-top:20px}pre,.scroll{overflow-x:auto}
+@media(max-width:900px){.lab,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.step{grid-template-columns:minmax(0,1fr);gap:6px}.add{grid-template-columns:minmax(0,1fr)}.stat b{font-size:18px}table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.needle,.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band top" id="mulai"><div class="wrap">
+<nav class="scroll" aria-label="Bagian"><a href="#pipeline">Pipeline</a><a href="#ml">Machine learning</a><a href="#tantangan">Tantangan</a><a href="#kuis">Kuis</a></nav>
+<h1>Bagaimana mesin membaca perasaan dalam kalimat?</h1>
+<p>Sentiment analysis mengubah teks menjadi angka: positif, negatif, atau netral. Ketik ulasan apa saja di bawah, lalu lihat setiap kata menyumbang skor.</p>
+<div class="lab">
+ <div class="card">
+  <p class="lbl"><label for="inp">Kalimat yang dianalisis</label></p>
+  <textarea id="inp">Makanannya enak banget, tapi pelayanannya agak lambat dan tidak ramah.</textarea>
+  <div class="chips" id="ex"></div>
+  <p class="lbl" style="margin-top:18px">Token (kata pudar = stopword yang dibuang)</p>
+  <div class="toks" id="toks"></div>
+ </div>
+ <div class="card" aria-live="polite">
+  <p class="lbl">Hasil</p>
+  <div class="verdict" id="verdict">–</div>
+  <div class="scale"><div class="needle" id="needle" style="left:50%"></div></div>
+  <div class="ticks"><span>−1 negatif</span><span>0</span><span>+1 positif</span></div>
+  <div class="stat"><div><b id="sRaw">0</b><span>skor mentah</span></div><div><b id="sNorm">0</b><span>skor ternormalisasi</span></div><div><b id="sHit">0</b><span>kata bersentimen</span></div></div>
+  <p class="note" style="margin-top:14px">Metode: lexicon-based (kamus kata + aturan negasi, penguat, dan kata "tapi"). Gulir ke bawah untuk melihat setiap langkahnya.</p>
+ </div>
+</div>
+</div></header>
+
+<section class="band" id="pipeline"><div class="wrap">
+<h2>Pipeline: dari kalimat mentah ke skor</h2>
+<p>Komputer tidak memahami makna seperti manusia. Teks harus dibersihkan, dipecah, lalu setiap kata dicocokkan dengan kamus sentimen. Semua tahap di bawah memproses kalimat yang sedang kamu ketik.</p>
+<div class="steps" id="steps"></div>
+<label class="tg"><input type="checkbox" id="dropNeg"> Coba kesalahan umum: ikut hapus kata negasi ("tidak", "bukan", "gak") sebagai stopword</label>
+<p class="note" id="dropNote"></p>
+</div></section>
+
+<section class="band alt" id="ml"><div class="wrap">
+<h2>Cara kedua: mesin belajar dari contoh</h2>
+<p>Kamus disusun manusia. Pendekatan <b>machine learning</b> membalik caranya: kita beri ribuan ulasan yang sudah berlabel, lalu model menghitung sendiri kata mana yang cenderung muncul di ulasan positif atau negatif. Di sini kita pakai <b>Naive Bayes</b>, model klasik yang perhitungannya bisa dilihat utuh.</p>
+<div class="two">
+ <div class="card">
+  <h3>Data latih</h3>
+  <p class="note">Contoh ulasan buatan untuk demo. Tambahkan sendiri dan lihat prediksi berubah.</p>
+  <ol class="ds" id="ds"></ol>
+  <form class="add" id="addF"><input type="text" id="addT" placeholder="Tulis ulasan baru" aria-label="Ulasan baru"><select id="addL" aria-label="Label"><option value="pos">Positif</option><option value="neg">Negatif</option></select><button class="pri">Tambah</button></form>
+  <div style="display:flex;gap:8px;margin-top:8px"><button id="undo" type="button">Hapus contoh terakhir</button><button id="reset" type="button">Kembalikan awal</button></div>
+ </div>
+ <div class="card">
+  <h3>Prediksi untuk kalimatmu</h3>
+  <p class="lbl">P(positif | kalimat)</p><div class="bar"><i id="bp" style="background:var(--pos)"></i></div>
+  <p class="lbl">P(negatif | kalimat)</p><div class="bar"><i id="bn" style="background:var(--neg)"></i></div>
+  <p id="nbV" style="font-weight:700"></p>
+  <div class="scroll"><table id="nbT"></table></div>
+  <p class="note" id="nbN"></p>
+ </div>
+</div>
+<h3 style="margin-top:28px">Rumusnya</h3>
+<div class="formula">P(kelas | kata₁…kataₙ) ∝ P(kelas) × P(kata₁ | kelas) × … × P(kataₙ | kelas)<br>P(kata | kelas) = (jumlah kata itu di kelas + 1) / (total kata di kelas + ukuran kosakata)</div>
+<p>Disebut <i>naive</i> karena menganggap setiap kata berdiri sendiri, tanpa urutan. "+1" adalah <b>Laplace smoothing</b>: tanpanya, satu kata yang tak pernah muncul di suatu kelas akan membuat seluruh perkalian bernilai nol. Dalam praktik, perkalian diganti penjumlahan logaritma supaya angka tidak terlalu kecil. Model modern seperti IndoBERT bekerja dengan ide yang sama (belajar dari data berlabel), tetapi membaca urutan dan konteks kata.</p>
+<div class="scroll"><table class="stack" style="margin-top:12px"><thead><tr><th>Aspek</th><th>Lexicon-based</th><th>Machine learning (Naive Bayes)</th><th>Deep learning (mis. IndoBERT)</th></tr></thead><tbody>
+<tr><td>Butuh data berlabel</td><td>Tidak, butuh kamus</td><td>Ya, ratusan–ribuan</td><td>Ya, plus model pra-latih</td></tr>
+<tr><td>Bisa dijelaskan</td><td>Sangat mudah</td><td>Mudah</td><td>Sulit</td></tr>
+<tr><td>Paham konteks</td><td>Hanya aturan sederhana</td><td>Tidak (kantong kata)</td><td>Ya, cukup baik</td></tr>
+<tr><td>Cocok untuk</td><td>Prototipe cepat, domain umum</td><td>Baseline yang kuat dan ringan</td><td>Akurasi tinggi, teks rumit</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="tantangan"><div class="wrap">
+<h2>Di mana mesin sering keliru</h2>
+<p>Klik "Coba" untuk memasukkan contoh ke penganalisis di atas dan lihat bagaimana metode sederhana tersandung.</p>
+<div class="grid3" id="chal"></div>
+</div></section>
+
+<section class="band alt" id="kuis"><div class="wrap">
+<h2>Uji pemahamanmu</h2>
+<div id="quiz"></div>
+<p id="qs" style="font-weight:700"></p>
+</div></section>
+
+<footer class="band"><div class="wrap">Kamus, data latih, dan aturan di halaman ini sengaja dibuat kecil untuk belajar; sistem nyata memakai ribuan kata dan contoh.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fx=(n,d=2)=>(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(d);
+
+const LEX={bagus:2,baik:2,enak:2,lezat:3,mantap:3,keren:2,suka:2,senang:2,puas:2,memuaskan:3,cepat:1,ramah:2,murah:1,bersih:2,nyaman:2,recommended:3,rekomen:3,indah:2,hebat:3,mudah:1,aman:1,cantik:2,top:2,terbaik:3,oke:1,sukses:2,cinta:3,bahagia:3,rapi:1,lancar:1,membantu:2,berguna:2,segar:2,responsif:2,sesuai:1,original:1,worth:2,
+buruk:-2,jelek:-2,lambat:-1,lama:-1,mahal:-1,kecewa:-3,mengecewakan:-3,kotor:-2,rusak:-3,parah:-2,benci:-3,sedih:-2,marah:-2,kasar:-2,susah:-1,sulit:-1,payah:-2,gagal:-2,bau:-2,basi:-3,telat:-1,error:-2,lemot:-2,bosan:-2,zonk:-3,ribet:-2,berisik:-1,sempit:-1,hancur:-3,terburuk:-3,tipu:-3,palsu:-2,cacat:-2,kecil:-1};
+const NEG={tidak:1,tak:1,bukan:1,gak:1,nggak:1,ga:1,enggak:1,belum:1,jangan:1,kurang:1};
+const PRE={sangat:1.5,terlalu:1.3,paling:1.6,super:1.5,amat:1.4,agak:.6,cukup:.8,lumayan:.8};
+const POST={banget:1.5,sekali:1.5};
+const BUT={tapi:1,tetapi:1,namun:1,sayangnya:1};
+const STOP=new Set('yang dan di ke dari ini itu dengan untuk ada juga saya aku kami kita sih deh dong kok karena adalah pada akan sudah udah lagi sama buat ya kalau atau nya mah wah sangatlah pun jadi bisa dia mereka the'.split(' '));
+const SLANG={gk:'gak',ngga:'nggak',tdk:'tidak',bgt:'banget',bngt:'banget',yg:'yang',bgs:'bagus',mantul:'mantap',dgn:'dengan',krn:'karena',udh:'udah',sdh:'sudah',jg:'juga',tp:'tapi',tpi:'tapi',bkn:'bukan',lmyn:'lumayan',sy:'saya',kmr:'kemarin',rekomended:'recommended',ok:'oke'};
+
+function stem(w){if(w.length>5)for(const s of['nya','lah','kah'])if(w.endsWith(s))return w.slice(0,-s.length);return w}
+function prep(text,dropNeg){
+ const fold=text.toLowerCase();
+ const clean=fold.replace(/https?:\/\/\S+/g,' ').replace(/[@#]\w+/g,' ').replace(/[^a-z\s]/g,' ').replace(/([a-z])\1{2,}/g,'$1').replace(/\s+/g,' ').trim();
+ const toks=clean?clean.split(' '):[];
+ const norm=toks.map(t=>SLANG[t]||t);
+ const items=norm.map(t=>({t,stop:STOP.has(t)||(dropNeg&&NEG[t])}));
+ const kept=items.filter(i=>!i.stop).map(i=>({raw:i.t,t:LEX[i.t]!==undefined?i.t:stem(i.t)}));
+ return{fold,clean,toks,norm,items,kept};
+}
+function score(text,dropNeg){
+ const P=prep(text,dropNeg),k=P.kept;let butAt=-1;
+ k.forEach((x,i)=>{if(BUT[x.t])butAt=i});
+ const rows=[];let raw=0;
+ k.forEach((x,i)=>{
+  const base=LEX[x.t];if(base===undefined)return;
+  let v=base;const mods=[];let j=i-1;
+  if(j>=0&&PRE[k[j].t]){v*=PRE[k[j].t];mods.push(`${k[j].t} ×${PRE[k[j].t]}`);j--}
+  if(k[i+1]&&POST[k[i+1].t]){v*=POST[k[i+1].t];mods.push(`${k[i+1].t} ×${POST[k[i+1].t]}`)}
+  for(let n=0;n<2&&j>=0&&NEG[k[j].t];n++,j--){const f=k[j].t==='kurang'?-.5:-.75;v*=f;mods.push(`${k[j].t} ×${f}`)}
+  if(butAt>=0){const f=i>butAt?1.5:.5;v*=f;mods.push(`${i>butAt?'setelah':'sebelum'} "${k[butAt].t}" ×${f}`)}
+  raw+=v;rows.push({w:x.raw,t:x.t,base,mods,v,idx:i});
+ });
+ const norm=raw/Math.sqrt(raw*raw+15);
+ const label=norm>.15?'Positif':norm<-.15?'Negatif':'Netral';
+ return{P,rows,raw,norm,label};
+}
+
+const EX=['Pengiriman cepat, barangnya bagus banget!','Aplikasinya sering error dan lemot, kecewa.','Kamarnya tidak buruk, cukup nyaman.','Harga mahal tapi rasanya lezat sekali','Barang sudah sampai kemarin sore.'];
+$('ex').innerHTML=EX.map((e,i)=>`<button type="button" data-i="${i}">${esc(e.length>32?e.slice(0,30)+'…':e)}</button>`).join('');
+
+function renderHero(r){
+ const byIdx={};r.rows.forEach(x=>byIdx[x.idx]=x);
+ let ki=0;
+ $('toks').innerHTML=r.P.items.map(it=>{
+  if(it.stop)return`<span class="tok stop">${esc(it.t)}<small>stopword</small></span>`;
+  const row=byIdx[ki++];
+  if(!row)return`<span class="tok">${esc(it.t)}<small>${NEG[it.t]?'negasi':PRE[it.t]||POST[it.t]?'penguat':BUT[it.t]?'kontras':'·'}</small></span>`;
+  const a=Math.min(1,.35+Math.abs(row.v)/4);
+  return`<span class="tok ${row.v>0?'p':'n'}" style="--a:${a}">${esc(it.t)}<small>${fx(row.v,1)}</small></span>`;
+ }).join('')||'<span class="note">Belum ada kata.</span>';
+ $('verdict').textContent=r.label;$('verdict').style.color=r.label==='Positif'?'var(--pos)':r.label==='Negatif'?'var(--neg)':'var(--neu)';
+ $('needle').style.left=(50+r.norm*48)+'%';
+ $('sRaw').textContent=fx(r.raw);$('sNorm').textContent=fx(r.norm);$('sHit').textContent=r.rows.length;
+}
+function renderSteps(text){
+ const dn=$('dropNeg').checked,r=score(text,dn),P=r.P;
+ const st=[
+ ['Case folding','Semua huruf dijadikan kecil agar "Bagus" dan "bagus" dianggap kata yang sama.',esc(P.fold)],
+ ['Cleaning','Hapus tanda baca, angka, URL, mention, dan emoji. Huruf berulang ("mantappp") diringkas. Perhatikan: emoji ikut hilang padahal sering membawa emosi.',esc(P.clean)],
+ ['Tokenisasi','Kalimat dipecah menjadi potongan kata (token).',P.toks.map(t=>`[${esc(t)}]`).join(' ')],
+ ['Normalisasi slang','Singkatan dan bahasa gaul diubah ke bentuk baku: "bgt" → "banget", "gk" → "gak".',P.toks.map((t,i)=>t!==P.norm[i]?`<span class="c">${esc(P.norm[i])}</span>`:esc(t)).join(' ')],
+ ['Stopword removal','Kata umum yang tidak membawa sentimen ("yang", "di", "dan") dibuang. Kata negasi dan penguat harus dipertahankan.',P.items.map(i=>i.stop?`<span class="x">${esc(i.t)}</span>`:esc(i.t)).join(' ')],
+ ['Stemming','Imbuhan dilepas supaya cocok dengan kamus: "pelayanannya" → "pelayanan". Versi ini hanya melepas -nya, -lah, -kah.',P.kept.map(x=>x.t!==x.raw?`<span class="c">${esc(x.t)}</span>`:esc(x.t)).join(' ')||'–'],
+ ['Pencocokan kamus dan aturan','Setiap kata dicari di kamus sentimen (−3 sampai +3). Lalu aturan diterapkan: penguat mengalikan, negasi membalik arah, dan bagian setelah "tapi" diberi bobot lebih besar karena biasanya itulah inti pendapat.',
+  r.rows.length?`<div class="scroll"><table><thead><tr><th>Kata</th><th class="r">Skor kamus</th><th>Pengubah</th><th class="r">Kontribusi</th></tr></thead><tbody>${r.rows.map(x=>`<tr><td>${esc(x.t)}</td><td class="r">${fx(x.base,0)}</td><td>${x.mods.map(esc).join(', ')||'–'}</td><td class="r" style="color:${x.v>0?'var(--pos)':'var(--neg)'};font-weight:700">${fx(x.v)}</td></tr>`).join('')}</tbody></table></div>`:'Tidak ada kata yang ditemukan di kamus → skor 0.'],
+ ['Agregasi dan label','Kontribusi dijumlahkan, lalu dinormalisasi ke rentang −1…+1 dengan rumus skor / √(skor² + 15). Di atas +0,15 → positif, di bawah −0,15 → negatif, sisanya netral.',
+  `jumlah = ${fx(r.raw)} → ${fx(r.raw)} / √(${r.raw.toFixed(2)}² + 15) = <span class="c">${fx(r.norm)}</span> → <b>${r.label}</b>`]];
+ $('steps').innerHTML=st.map(s=>`<div class="step"><div><h3>${s[0]}</h3></div><div><p style="margin-top:0">${s[1]}</p><div class="out" style="margin-top:8px">${s[2]}</div></div></div>`).join('');
+ $('dropNote').textContent=dn?`Dengan negasi dibuang, hasil menjadi ${r.label} (${fx(r.norm)}). Bandingkan dengan hasil di atas: "tidak ramah" berubah jadi "ramah".`:'';
+}
+
+/* Naive Bayes */
+const BASE=[['makanannya enak dan pelayanannya ramah','pos'],['pengiriman cepat barang sesuai pesanan','pos'],['kualitas bagus harga murah sangat puas','pos'],['aplikasinya mudah dipakai dan membantu','pos'],['tempatnya bersih nyaman recommended','pos'],['produk original mantap terima kasih','pos'],['seller responsif barang rapi','pos'],['suka banget sama warnanya bagus','pos'],
+['barang rusak dan pengiriman lambat','neg'],['pelayanan buruk kasirnya kasar','neg'],['kecewa kualitas jelek tidak sesuai foto','neg'],['aplikasi sering error dan lemot','neg'],['makanan basi dan mahal','neg'],['kamar kotor bau tidak nyaman','neg'],['pesanan telat seller tidak responsif','neg'],['harga mahal kualitas payah','neg']];
+let DS=[];try{DS=JSON.parse(localStorage.getItem('sa-ds'))||BASE.slice()}catch(e){DS=BASE.slice()}
+const save=()=>{try{localStorage.setItem('sa-ds',JSON.stringify(DS))}catch(e){}};
+const nbTok=s=>prep(s,false).kept.map(x=>x.t);
+function train(){const m={pos:{n:0,w:{},tot:0},neg:{n:0,w:{},tot:0}},V=new Set();
+ DS.forEach(([s,l])=>{m[l].n++;nbTok(s).forEach(t=>{m[l].w[t]=(m[l].w[t]||0)+1;m[l].tot++;V.add(t)})});return{m,V}}
+function renderDS(){$('ds').innerHTML=DS.map(([s,l])=>`<li><span class="${l==='pos'?'pl':'ng'}">${l==='pos'?'Positif':'Negatif'}</span> · ${esc(s)}</li>`).join('')}
+function renderNB(text){
+ const{m,V}=train(),N=DS.length||1,toks=nbTok(text),used=toks.filter(t=>V.has(t)),skip=toks.filter(t=>!V.has(t));
+ const lp={pos:Math.log((m.pos.n||.5)/N),neg:Math.log((m.neg.n||.5)/N)};
+ const rows=used.map(t=>{const p=(m.pos.w[t]||0),n=(m.neg.w[t]||0),pp=(p+1)/(m.pos.tot+V.size),pn=(n+1)/(m.neg.tot+V.size);lp.pos+=Math.log(pp);lp.neg+=Math.log(pn);return{t,p,n,pp,pn}});
+ const mx=Math.max(lp.pos,lp.neg),ep=Math.exp(lp.pos-mx),en=Math.exp(lp.neg-mx),Pp=ep/(ep+en);
+ $('bp').style.width=(Pp*100)+'%';$('bn').style.width=((1-Pp)*100)+'%';
+ $('nbV').textContent=used.length?`Prediksi: ${Pp>=.5?'Positif':'Negatif'} (${(Math.max(Pp,1-Pp)*100).toFixed(1)}%)`:'Tidak ada kata yang dikenal model; prediksi hanya dari proporsi data latih.';
+ $('nbT').innerHTML=rows.length?`<thead><tr><th>Kata</th><th class="r">Muncul +</th><th class="r">Muncul −</th><th class="r">P(kata|+)</th><th class="r">P(kata|−)</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.t)}</td><td class="r">${x.p}</td><td class="r">${x.n}</td><td class="r" style="${x.pp>x.pn?'color:var(--pos);font-weight:700':''}">${x.pp.toFixed(3)}</td><td class="r" style="${x.pn>x.pp?'color:var(--neg);font-weight:700':''}">${x.pn.toFixed(3)}</td></tr>`).join('')}</tbody>`:'';
+ $('nbN').textContent=`Kosakata: ${V.size} kata dari ${DS.length} ulasan. `+(skip.length?`Diabaikan karena belum pernah dilihat: ${skip.join(', ')}.`:'')+' Perhatikan "tidak" bisa dipelajari sebagai kata negatif, karena sering muncul di ulasan negatif.';
+}
+
+const CH=[['Sarkasme','Wah hebat banget, pesanan saya baru datang setelah 3 minggu.','Kata "hebat" dinilai positif, padahal maksudnya sindiran. Butuh pemahaman konteks dan dunia nyata.'],
+['Negasi ganda','Makanannya bukan tidak enak, cuma kurang hangat.','Dua negasi saling meniadakan. Aturan sederhana bisa salah menghitung jarak atau urutannya.'],
+['Tergantung domain','Baterainya cepat habis tapi kameranya kecil dan ringan.','"Cepat" biasanya positif, tapi "cepat habis" negatif. "Kecil" bisa buruk untuk layar, baik untuk perangkat.'],
+['Bahasa gaul dan typo','Mantul gan, brgnya ori bgt, mksh!','Kata seperti "brgnya" atau "mksh" tidak ada di kamus normalisasi, jadi informasinya hilang.'],
+['Kalimat campuran','Kamarnya bersih, sayangnya AC berisik dan sarapan basi.','Satu ulasan bisa memuji satu aspek dan mengkritik aspek lain. Aspect-based sentiment analysis memisahkan keduanya.'],
+['Emoji','Pesanan sampai 😡😡','Tahap cleaning membuang emoji, padahal di sini emoji adalah satu-satunya petunjuk sentimen. Hasilnya netral.']];
+$('chal').innerHTML=CH.map((c,i)=>`<div class="ch"><h3>${c[0]}</h3><q>${esc(c[1])}</q><p>${c[2]}</p><button type="button" data-c="${i}">Coba di penganalisis</button></div>`).join('');
+
+const QZ=[['Mengapa kata "tidak" sebaiknya TIDAK dibuang saat stopword removal?',['Karena kata itu panjang','Karena negasi membalik arah sentimen kata setelahnya','Karena kata itu selalu positif','Karena tokenizer tidak mengenalinya'],1,'"Tidak ramah" dan "ramah" punya arti berlawanan. Membuang negasi membalik hasil.'],
+['Dengan aturan di halaman ini, "pelayanannya tidak buruk" akan bernilai…',['Negatif kuat','Positif lemah','Netral persis nol','Tidak bisa dihitung'],1,'Buruk (−2) dikali negasi (−0,75) = +1,5: positif, tapi lemah.'],
+['Apa fungsi Laplace smoothing (+1) di Naive Bayes?',['Mempercepat pelatihan','Mencegah probabilitas nol untuk kata yang tidak pernah muncul di suatu kelas','Menghapus stopword','Menormalkan huruf besar'],1,'Tanpa +1, satu kata baru di suatu kelas membuat seluruh perkalian menjadi nol.'],
+['Contoh mana yang paling sulit untuk metode lexicon-based?',['"Barangnya bagus sekali"','"Pelayanannya buruk"','"Hebat, paketnya hilang lagi"','"Saya kecewa"'],2,'Itu sarkasme: kata positif dipakai untuk maksud negatif.'],
+['Mengapa bagian setelah "tapi" diberi bobot lebih?',['Karena biasanya berisi kesimpulan pendapat penulis','Karena kalimatnya lebih pendek','Karena "tapi" adalah kata positif','Agar skor selalu positif'],0,'"Enak, tapi mahal" umumnya dibaca sebagai keluhan soal harga.']];
+let qok=0,qdone=0;
+$('quiz').innerHTML=QZ.map((q,i)=>`<div class="q" data-q="${i}"><b>${i+1}. ${q[0]}</b><div class="opts">${q[1].map((o,j)=>`<button type="button" data-j="${j}">${esc(o)}</button>`).join('')}</div><div class="fb"></div></div>`).join('');
+$('quiz').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const box=b.closest('.q');if(box.dataset.done)return;
+ const q=QZ[+box.dataset.q],j=+b.dataset.j;box.dataset.done=1;qdone++;
+ box.querySelectorAll('button')[q[2]].classList.add('ok');if(j!==q[2])b.classList.add('bad');else qok++;
+ box.querySelector('.fb').textContent=(j===q[2]?'Benar. ':'Belum tepat. ')+q[3];
+ if(qdone===QZ.length)$('qs').textContent=`Skor kamu: ${qok} dari ${QZ.length}.`});
+
+function run(){const t=$('inp').value;renderHero(score(t,false));renderSteps(t);renderNB(t);try{localStorage.setItem('sa-inp',t)}catch(e){}}
+try{const s=localStorage.getItem('sa-inp');if(s)$('inp').value=s}catch(e){}
+$('inp').addEventListener('input',run);$('dropNeg').addEventListener('change',run);
+$('ex').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('inp').value=EX[+b.dataset.i];run()}});
+$('chal').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('inp').value=CH[+b.dataset.c][1];run();$('mulai').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}});
+$('addF').addEventListener('submit',e=>{e.preventDefault();const t=$('addT').value.trim();if(!t)return;DS.push([t,$('addL').value]);$('addT').value='';save();renderDS();run()});
+$('undo').addEventListener('click',()=>{if(DS.length>1){DS.pop();save();renderDS();run()}});
+$('reset').addEventListener('click',()=>{DS=BASE.slice();save();renderDS();run()});
+renderDS();run();
+}
+</script>
+</body>
+</html>
